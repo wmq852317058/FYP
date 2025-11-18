@@ -1,0 +1,146 @@
+#include <Wire.h>
+#include <Adafruit_INA219.h>
+
+// 创建INA219对象
+Adafruit_INA219 ina219;
+
+// 设置测量参数
+float current_mA = 0;
+float power_mW = 0;
+float busVoltage_V = 0;
+float shuntVoltage_mV = 0;
+float loadVoltage_V = 0;
+
+// 能量累计变量
+float energy_mWh = 0;
+unsigned long lastTime = 0;
+
+void setup(void) 
+{
+  // 初始化串口通信
+  Serial.begin(115200);
+  while (!Serial) {
+    delay(1); // 等待串口连接
+  }
+  
+  Serial.println();
+  Serial.println("=======================================");
+  Serial.println("ESP32 INA219 电流/功率监测系统");
+  Serial.println("=======================================");
+
+  // 初始化INA219
+  if (!ina219.begin()) {
+    Serial.println("错误: 无法找到INA219传感器！");
+    Serial.println("请检查以下问题：");
+    Serial.println("1. I2C连接是否正确 (SDA=21, SCL=22)");
+    Serial.println("2. 电源连接是否正确");
+    Serial.println("3. INA219模块是否正常");
+    while (1) { delay(10); }
+  }
+  
+  Serial.println("INA219传感器初始化成功！");
+  
+  // 设置测量范围（根据您的需求选择一种）
+  // ina219.setCalibration_32V_2A();    // 32V, 2A 范围
+  ina219.setCalibration_32V_1A();      // 32V, 1A 范围（推荐用于5V系统）
+  // ina219.setCalibration_16V_400mA(); // 16V, 400mA 范围
+  
+  Serial.println("测量范围: 32V, 1A");
+  Serial.println("开始实时监测...");
+  Serial.println("---------------------------------------");
+  
+  lastTime = millis();
+}
+
+void loop(void) 
+{
+  // 读取传感器数据
+  readINA219();
+  
+  // 计算能量消耗（毫瓦时）
+  unsigned long currentTime = millis();
+  float timeDelta_h = (currentTime - lastTime) / 3600000.0; // 转换为小时
+  energy_mWh += power_mW * timeDelta_h;
+  lastTime = currentTime;
+  
+  // 显示数据到串口
+  displayData();
+  
+  // 检查异常情况
+  checkAlerts();
+  
+  delay(2000); // 每2秒更新一次
+}
+
+void readINA219() {
+  shuntVoltage_mV = ina219.getShuntVoltage_mV();
+  busVoltage_V = ina219.getBusVoltage_V();
+  current_mA = ina219.getCurrent_mA();
+  power_mW = ina219.getPower_mW();
+  loadVoltage_V = busVoltage_V + (shuntVoltage_mV / 1000);
+}
+
+void displayData() {
+  Serial.println("=== INA219 实时监测数据 ===");
+  
+  Serial.print("时间: ");
+  Serial.print(millis() / 1000);
+  Serial.println(" 秒");
+  
+  Serial.print("总线电压: ");
+  Serial.print(busVoltage_V, 3);
+  Serial.println(" V");
+  
+  Serial.print("分流电压: ");
+  Serial.print(shuntVoltage_mV, 3);
+  Serial.println(" mV");
+  
+  Serial.print("负载电压: ");
+  Serial.print(loadVoltage_V, 3);
+  Serial.println(" V");
+  
+  Serial.print("电流:     ");
+  if (abs(current_mA) < 1.0) {
+    Serial.print(current_mA, 3); // 小电流显示更多小数位
+  } else {
+    Serial.print(current_mA, 2);
+  }
+  Serial.println(" mA");
+  
+  Serial.print("功率:     ");
+  Serial.print(power_mW, 2);
+  Serial.println(" mW");
+  
+  Serial.print("累计能量: ");
+  Serial.print(energy_mWh, 2);
+  Serial.println(" mWh");
+  
+  Serial.println("---------------------------");
+}
+
+void checkAlerts() {
+  // 电流过载警告
+  if (abs(current_mA) > 800) {
+    Serial.println("⚠️  警告: 电流过载！");
+  }
+  
+  // 电压异常警告
+  if (busVoltage_V > 30) {
+    Serial.println("⚠️  警告: 电压过高！");
+  }
+  
+  if (busVoltage_V < 1) {
+    Serial.println("⚠️  警告: 电压过低或无电压！");
+  }
+  
+  // 功率异常警告
+  if (power_mW > 1500) {
+    Serial.println("⚠️  警告: 功率过大！");
+  }
+}
+
+// 重置能量累计
+void resetEnergy() {
+  energy_mWh = 0;
+  Serial.println("能量计数已重置");
+}
